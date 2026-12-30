@@ -111,6 +111,13 @@ jobs:
         docker logs proxy-test || true
         exit 1
 
+    # The runner's default Python (3.14) has no prebuilt greenlet 3.0.3, which
+    # playwright 1.47.0 pins, so pip tried to compile it and failed.
+    - name: Set up Python 3.12 for the proxy suite
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
     - name: Execute Nginx Proxy Routing Suite (behave)
       run: |
         cd tests/e2e-proxy
