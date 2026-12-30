@@ -328,12 +328,78 @@ jobs:
           --version-label "release-${{ github.sha }}" \
           --source-bundle S3Bucket="${BUCKET}",S3Key="${S3_KEY}"
 
+    - name: Record Currently Deployed Production Version
+      id: previous
+      run: |
+        PREVIOUS=$(aws elasticbeanstalk describe-environments \
+          --application-name "${EB_APPLICATION}" \
+          --environment-names "${PRODUCTION_ENV}" \
+          --query 'Environments[0].VersionLabel' --output text)
+        echo "Production currently runs: ${PREVIOUS}"
+        echo "label=${PREVIOUS}" >> "$GITHUB_OUTPUT"
+
     - name: Ship Bundle to AWS Elastic Beanstalk
       run: |
         aws elasticbeanstalk update-environment \
           --application-name "${EB_APPLICATION}" \
           --environment-name "${PRODUCTION_ENV}" \
           --version-label "release-${{ github.sha }}"
-        aws elasticbeanstalk wait environment-updated \
+
+    # The built-in "environment-updated" waiter gives up after ~3-4 minutes;
+    # poll with a longer budget instead (same reasoning as the acceptance job).
+    - name: Wait for Production Update to Finish
+      run: |
+        for i in $(seq 1 60); do
+          STATUS=$(aws elasticbeanstalk describe-environments \
+            --application-name "${EB_APPLICATION}" \
+            --environment-names "${PRODUCTION_ENV}" \
+            --query 'Environments[0].Status' --output text)
+          echo "Production status: ${STATUS} (check ${i}/60)"
+          [ "${STATUS}" = "Ready" ] && exit 0
+          sleep 15
+        done
+        echo "Production never returned to Ready within 15 minutes" >&2
+        exit 1
+
+    # Smoke-check the live environment directly (its EB CNAME, not
+    # Cloudflare, whose bot challenge would block scripted requests).
+    - name: Smoke Test Production
+      id: smoke
+      run: |
+        CNAME=$(aws elasticbeanstalk describe-environments \
           --application-name "${EB_APPLICATION}" \
-          --environment-names "${PRODUCTION_ENV}"
+          --environment-names "${PRODUCTION_ENV}" \
+          --query 'Environments[0].CNAME' --output text)
+        for i in $(seq 1 20); do
+          if curl -fsL --max-time 10 "http://${CNAME}/actuator/health"; then
+            echo
+            echo "Production is healthy."
+            exit 0
+          fi
+          sleep 10
+        done
+        echo "Production failed its post-deploy smoke test" >&2
+        exit 1
+
+    - name: Roll Back Production to Previous Version
+      if: failure()
+      run: |
+        PREVIOUS="${{ steps.previous.outputs.label }}"
+        if [ -z "${PREVIOUS}" ] || [ "${PREVIOUS}" = "None" ] || [ "${PREVIOUS}" = "release-${{ github.sha }}" ]; then
+          echo "::error::No distinct previous version to roll back to"
+          exit 1
+        fi
+        echo "::warning::Rolling production back to ${PREVIOUS}"
+        aws elasticbeanstalk update-environment \
+          --application-name "${EB_APPLICATION}" \
+          --environment-name "${PRODUCTION_ENV}" \
+          --version-label "${PREVIOUS}"
+        for i in $(seq 1 60); do
+          STATUS=$(aws elasticbeanstalk describe-environments \
+            --application-name "${EB_APPLICATION}" \
+            --environment-names "${PRODUCTION_ENV}" \
+            --query 'Environments[0].Status' --output text)
+          echo "Rollback status: ${STATUS} (check ${i}/60)"
+          [ "${STATUS}" = "Ready" ] && break
+          sleep 15
+        done
