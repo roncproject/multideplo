@@ -15,7 +15,8 @@ This repo does not contain application source code. The game itself lives in the
 
 ## CI/CD pipeline
 
-On every push to `main`, `.github/workflows/deploy.yml` runs three jobs in order,
+On every push to `main`, or when started by hand (Actions tab, "Run workflow",
+branch `main`), `.github/workflows/deploy.yml` runs three jobs in order,
 each gating the next:
 
 1. **build** — checks out this repo and the `ruhrohgue` app repo, builds the app

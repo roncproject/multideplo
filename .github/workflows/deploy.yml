@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - main
+  # Manual run from the Actions tab ("Run workflow"), e.g. to deploy the latest
+  # ruhrohgue main without a dummy commit here. Run it on the main branch: the
+  # AWS role only trusts refs/heads/main, so another branch fails at the AWS
+  # login instead of reaching production.
+  workflow_dispatch:
 
 # Two pushes landing close together must not both reach the production
 # update-environment call - the second would race the first's in-flight
