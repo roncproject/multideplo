@@ -5,7 +5,7 @@ Deployment configuration for the RuhRohgue game app on AWS Elastic Beanstalk.
 ## What this repo contains
 
 - `Dockerfile` — builds a single container: Nginx reverse proxy in front of the Java app.
-- `nginx.conf` — routes `/`, `/app1/`, `/app2/`, and `/api/` to the backing Java processes.
+- `nginx.conf` — routes `/`, `/app1/`, and `/api/` to the backing Java processes.
 - `entrypoint.sh` — starts Nginx, then runs the game app (`app1.jar`) in the foreground.
 - `Dockerrun.aws.json` — Elastic Beanstalk container port mapping (80 → 80).
 - `.github/workflows/deploy.yml` — CI/CD pipeline (see below).
@@ -47,13 +47,6 @@ Both AWS-touching jobs assume an IAM role over OIDC (`secrets.AWS_DEPLOY_ROLE_AR
 rather than using stored access keys. That role, its trust policy, and the rest
 of the one-time AWS console setup are tracked in
 [multideplo#5](https://github.com/roncproject/multideplo/issues/5).
-
-## Known limitation
-
-`app2.jar` is a placeholder file (not a real application) created during CI so the
-Docker build has something to copy. Nginx routes `/app2/` to it, but
-nothing serves that route yet and it returns 502. `/api/` is not affected: it is
-proxied to the game app (app1), which owns the `/api/v1` API.
 
 ## Running locally
 

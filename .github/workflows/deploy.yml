@@ -81,11 +81,8 @@ jobs:
     - name: Discard Code Source Buffer
       run: rm -rf build-dir-app1
 
-    - name: Create Dummy Placeholder for App 2
-      run: echo "Not running" > app2.jar
-
-    - name: Compress Multi-App Elastic Beanstalk Bundle
-      run: zip -r deployment.zip Dockerfile nginx.conf entrypoint.sh Dockerrun.aws.json app1.jar app2.jar
+    - name: Compress Elastic Beanstalk Bundle
+      run: zip -r deployment.zip Dockerfile nginx.conf entrypoint.sh Dockerrun.aws.json app1.jar
 
     # The acceptance and deploy jobs both need these exact bytes - rebuilding
     # the zip in a later job would mean production ships something that was
