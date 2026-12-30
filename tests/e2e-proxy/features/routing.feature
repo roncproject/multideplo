@@ -14,15 +14,17 @@ Feature: Nginx reverse proxy routing
     And the page shows the RuhRohgue game
 
   @known-limitation
-  Scenario Outline: Unimplemented routes fail loudly, not silently
+  Scenario: Unimplemented app2 route fails loudly, not silently
     # app2.jar is a CI placeholder (see deploy.yml) - nothing listens on
     # its port, so Nginx must bad-gateway rather than hang or leak a
     # default page. If this starts failing, app2 is real now - update
     # this scenario instead of muting it.
-    When I request "<path>"
+    When I request "/app2/"
     Then the response status is 502
 
-    Examples:
-      | path   |
-      | /app2/ |
-      | /api/  |
+  Scenario: API prefix is proxied to the game app, not a dead port
+    # /api/ used to point at the dead app2 port and 502'd every call.
+    # It now goes to app1 (see nginx.conf). Whatever app1 answers
+    # (200, 404, ...), it must not be a bad gateway.
+    When I request "/api/"
+    Then the response status is not 502

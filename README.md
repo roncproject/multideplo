@@ -51,8 +51,9 @@ of the one-time AWS console setup are tracked in
 ## Known limitation
 
 `app2.jar` is a placeholder file (not a real application) created during CI so the
-Docker build has something to copy. Nginx routes `/app2/` and `/api/` to it, but
-nothing serves those routes yet — only the game app (`/`, `/app1/`) is live.
+Docker build has something to copy. Nginx routes `/app2/` to it, but
+nothing serves that route yet and it returns 502. `/api/` is not affected: it is
+proxied to the game app (app1), which owns the `/api/v1` API.
 
 ## Running locally
 
