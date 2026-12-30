@@ -1,7 +1,8 @@
 FROM amazoncorretto:17-alpine
 
 # Install Nginx and process utilities
-RUN apk add --no-cache nginx && \
+RUN apk add --no-cache nginx su-exec && \
+    adduser -S -H -s /sbin/nologin app && \
     mkdir -p /run/nginx /var/lib/nginx/tmp && \
     chown -R nginx:nginx /var/lib/nginx /run/nginx
 
@@ -10,8 +11,9 @@ RUN ln -sf /dev/stdout /var/log/nginx/access.log && \
     ln -sf /dev/stderr /var/log/nginx/error.log
 
 WORKDIR /app
+RUN chown app /app
 
-# FIXED: Copy the compiled JARs from the flat root directory populated by GitHub Actions
+# Copy the compiled JARs from the flat root directory populated by GitHub Actions
 COPY app1.jar /app/app1.jar
 COPY app2.jar /app/app2.jar
 
@@ -26,5 +28,9 @@ COPY entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh
 
 EXPOSE 80
+
+# Fails when nginx or the game is not answering through the proxy
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD wget -q -O /dev/null http://127.0.0.1/ || exit 1
 
 ENTRYPOINT ["/app/entrypoint.sh"]
