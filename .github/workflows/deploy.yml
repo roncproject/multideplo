@@ -157,6 +157,8 @@ jobs:
     # of sync with whatever production actually runs.
     - name: Read Production Environment Shape
       id: prod
+      env:
+        ACCEPTANCE_PROFILE: ${{ vars.ACCEPTANCE_IAM_INSTANCE_PROFILE }}
       run: |
         SETTINGS=$(aws elasticbeanstalk describe-configuration-settings \
           --application-name "${EB_APPLICATION}" \
@@ -165,6 +167,16 @@ jobs:
           | select(.Namespace=="aws:ec2:instances" and .OptionName=="InstanceTypes") | .Value' | cut -d, -f1)
         IAM_PROFILE=$(echo "$SETTINGS" | jq -r '.ConfigurationSettings[0].OptionSettings[]
           | select(.Namespace=="aws:autoscaling:launchconfiguration" and .OptionName=="IamInstanceProfile") | .Value')
+        # Acceptance must NOT run with production's instance profile (it could
+        # write to prod's score data). Use the dedicated profile from the
+        # ACCEPTANCE_IAM_INSTANCE_PROFILE repo variable; see docs/acceptance-iam.md.
+        # Falls back to production's profile (old behaviour) only until the
+        # variable is set, with a visible warning.
+        if [ -n "${ACCEPTANCE_PROFILE}" ]; then
+          IAM_PROFILE="${ACCEPTANCE_PROFILE}"
+        else
+          echo "::warning::ACCEPTANCE_IAM_INSTANCE_PROFILE is not set - acceptance is using PRODUCTION's instance profile (multideplo#8)"
+        fi
         echo "instance_type=${INSTANCE_TYPE}" >> "$GITHUB_OUTPUT"
         echo "iam_profile=${IAM_PROFILE}" >> "$GITHUB_OUTPUT"
 
