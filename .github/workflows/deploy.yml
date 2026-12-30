@@ -87,6 +87,39 @@ jobs:
     - name: Compress Multi-App Elastic Beanstalk Bundle
       run: zip -r deployment.zip Dockerfile nginx.conf entrypoint.sh Dockerrun.aws.json app1.jar app2.jar
 
+    # Test the Nginx routing itself against the real container image (the
+    # app's own e2e suite only hits the bare jar). Catches proxy regressions
+    # such as /api/ pointing at a dead port before anything reaches AWS.
+    - name: Build and Start Container for Proxy Routing Tests
+      run: |
+        docker build -t multideplo-proxy-test .
+        docker run -d --name proxy-test -p 8080:80 multideplo-proxy-test
+        for i in $(seq 1 30); do
+          if curl -fs -o /dev/null http://localhost:8080/; then
+            echo "Container is serving."
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "Container never started serving" >&2
+        docker logs proxy-test || true
+        exit 1
+
+    - name: Execute Nginx Proxy Routing Suite (behave)
+      run: |
+        cd tests/e2e-proxy
+        pip install -r requirements.txt
+        python -m playwright install --with-deps chromium
+        BASE_URL=http://localhost:8080 behave
+
+    - name: Dump Container Logs on Proxy Suite Failure
+      if: failure()
+      run: docker logs proxy-test || true
+
+    - name: Stop Proxy Test Container
+      if: always()
+      run: docker rm -f proxy-test || true
+
     # The acceptance and deploy jobs both need these exact bytes - rebuilding
     # the zip in a later job would mean production ships something that was
     # never the thing acceptance actually tested.
