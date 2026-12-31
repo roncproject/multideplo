@@ -57,7 +57,15 @@ jobs:
       run: |
         java -Dserver.port=8081 -Xmx512m -jar app1.jar &
         echo "Waiting for local Java server to wake up on port 8081..."
-        sleep 12
+        for i in $(seq 1 60); do
+          if curl -fs -o /dev/null http://localhost:8081/actuator/health; then
+            echo "Local server is healthy."
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "Local server never became healthy" >&2
+        exit 1
 
     - name: Execute Java Page Object Smoke Test Suite
       run: |
@@ -223,6 +231,7 @@ jobs:
         echo "stack=${STACK}" >> "$GITHUB_OUTPUT"
 
     - name: Create Acceptance Environment
+      id: create_env
       run: |
         aws elasticbeanstalk create-environment \
           --application-name "${EB_APPLICATION}" \
@@ -326,8 +335,11 @@ jobs:
 
     # Always, including on a failed or cancelled run: nothing named
     # ruhrohgue-acc-* may outlive this job.
+    # Only if the create call was actually attempted - otherwise there is
+    # nothing to terminate and the calls would just error against a name that
+    # never existed.
     - name: Tear Down Acceptance Environment
-      if: always()
+      if: always() && steps.create_env.outcome != 'skipped'
       run: |
         aws elasticbeanstalk terminate-environment \
           --environment-name "${{ steps.vars.outputs.env_name }}" || true
@@ -336,9 +348,15 @@ jobs:
           --environment-names "${{ steps.vars.outputs.env_name }}" || true
 
     - name: Delete Acceptance Score Object and Application Version
-      if: always()
+      if: always() && steps.register.outcome != 'skipped'
       run: |
-        aws s3 rm "s3://${{ steps.register.outputs.bucket }}/${{ steps.vars.outputs.scores_key }}" || true
+        # The bucket output is only set once registration got that far; an
+        # empty value would turn this into a bogus s3:/// path.
+        if [ -n "${{ steps.register.outputs.bucket }}" ]; then
+          aws s3 rm "s3://${{ steps.register.outputs.bucket }}/${{ steps.vars.outputs.scores_key }}" || true
+        else
+          echo "No bucket recorded - skipping score object cleanup"
+        fi
         aws elasticbeanstalk delete-application-version \
           --application-name "${EB_APPLICATION}" \
           --version-label "${{ steps.vars.outputs.version_label }}" \
