@@ -1,0 +1,30 @@
+version: 2
+updates:
+  # All action bumps arrive as one pull request, so one pipeline run (and one
+  # production deploy) covers them instead of one per action.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # The base image is the Java runtime the game runs on: only same-major
+  # updates (17-alpine stays 17-alpine). A Java major upgrade is a deliberate
+  # change, not a bot PR.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "amazoncorretto"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: pip
+    directory: /tests/e2e-proxy
+    schedule:
+      interval: monthly
+    groups:
+      e2e-proxy:
+        patterns: ["*"]
