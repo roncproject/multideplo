@@ -50,8 +50,10 @@ changes an earlier one says so.
    user, and the nginx master stays root only to bind port 80.
 8. **Pin what the pipeline runs** (30 Dec, #15): actions by commit SHA, npm tools by
    version, the base image by digest, with Dependabot proposing updates.
-9. **The game repo is read with a read-only deploy key, not a personal token**
-   (30 Dec, #16): preferred when the secret exists, the token as fallback until then.
+9. **The public game repo is checked out without a token** (30 Dec, #28, by the owner).
+   The personal token had expired, and `ruhrohgue` is public, so no credential is
+   needed. A deploy key (PR #25, walkthrough #29) was prepared first and closed as
+   unnecessary; it is only worth reviving if `ruhrohgue` becomes private.
 10. **app2 is removed** (30 Dec, #17, proposed in PR #26, not merged): it was a CI
     placeholder that served nothing.
 
@@ -100,37 +102,46 @@ changes an earlier one says so.
   its port-8080 default (#27).
 - Merged on request: #18, then #20. Another pull request, #22 (a manual trigger for
   the deploy workflow), had been merged by the owner shortly before.
-- **Found: the pipeline is blocked.** The run after #22 failed at the checkout of
-  `ruhrohgue` with "Bad credentials": `DEPENDENCY_GITHUB_TOKEN` (set 20 September) is
-  expired or revoked, so every run stops in the build job and nothing reaches
-  acceptance or production. The runs of #18 and #20 were expected to fail the same
-  way. `ruhrohgue` is a public repository, so the checkout does not strictly need a
-  token at all.
-- `docs/deploy.md` (#29): a step-by-step walkthrough of the deploy key (generate,
-  register read-only on `ruhrohgue`, store as `RUHROHGUE_DEPLOY_KEY`, run by hand,
-  retire the token), with the "public repo, drop the token" shortcut up front. Not
-  done for the owner: the steps create credentials.
+- **Found: the pipeline was blocked.** The run after #22 failed at the checkout of
+  `ruhrohgue` with "Bad credentials": `DEPENDENCY_GITHUB_TOKEN` (set 20 September) had
+  expired, so every run stopped in the build job and nothing reached acceptance or
+  production. The runs of #18 and #20 failed the same way. I prepared a deploy key
+  (#25) and a walkthrough (`docs/deploy.md`, #29); before they were used the owner
+  merged #28, which checks the public repo out without a token. Both were closed.
+- **The new proxy suite earned its place at once.** After #28 the build failed in the
+  step added by #20: `greenlet` has no wheel for the runner's Python 3.14, so #30 pins
+  Python 3.12. The next run then ran the suite for the first time: 3 of 4 scenarios
+  passed and *`/app1/` serves the same game* failed with a 404. `proxy_pass` had no
+  trailing slash, so nginx forwarded `/app1/` unchanged and the game has no such route.
+  Probably broken since the alias was added, and no test had looked. Fixed by the owner
+  in #32. Production was untouched by all of these failures: the gate stopped them in
+  the build job.
+- Prep for merging: #26 retargeted to `main`; #24 brought up to date with `main` and
+  every action pinned, including the new `setup-python` and the keepalive job's
+  checkout; the merge order below worked out.
 - This log (`docs/log.md`).
 
 ## Open
 
 - **For the owner, most blocking first:**
-  1. The pipeline: replace the expired token. Either follow `docs/deploy.md` and
-     merge #25, or delete the two `token:` lines because `ruhrohgue` is public.
-     Then start a run by hand and watch the two checkout steps.
+  1. Watch the run for #32: the first that can pass the build job, go through
+     acceptance and reach production.
   2. #8: create the acceptance IAM role and profile, set the variable, check
      `iam:PassRole` for the deploy role; then merge #19.
   3. #10 (#21): confirm production answers plain HTTP on `/actuator/health` before
      merging.
-  4. Merge, one at a time and watching each first run on `main`: #23, #24, #25, #26
-     (retarget to `main` now that #18 is in), #27, #29, and this log. Several edit
-     `deploy.yml`.
-  5. #17: remove app2 (#26) or build it.
-  6. #3: close it or rewrite it; `tests/e2e-proxy` is already a working version of it.
-- **To watch:** the first runs of the new e2e-proxy step (#20) and of the container
-  changes (#23): the real game now runs as a non-root user, so a failed write outside
-  `/app` or `/tmp` would show up on acceptance first. Whether the `keepalive` branch
-  keeps the scheduled cleanup alive past mid-January.
-- **Later:** drop the personal token for good once the deploy key works (#16); the
-  Docker digest pin needs Dependabot updates to be merged to keep getting base-image
-  fixes.
+  4. Merge in this order, one at a time, watching each run: #23, #24, #21, #19, #26,
+     then #27 and #31 together (every merge to `main` runs the whole pipeline, including
+     a production deploy; the concurrency setting queues them).
+  5. #16: delete the unused `DEPENDENCY_GITHUB_TOKEN` secret, revoke the token, close
+     the issue.
+  6. #17: remove app2 (#26) or build it.
+  7. #3: close it or rewrite it; `tests/e2e-proxy` is already a working version of it.
+- **To watch:** the first runs of the container changes (#23): the real game then runs
+  as a non-root user, so a failed write outside `/app` or `/tmp` would show on
+  acceptance first. Whether the `keepalive` branch keeps the scheduled cleanup alive
+  past mid-January.
+- **Ideas:** skip the pipeline for documentation-only merges (`paths-ignore`); both jobs
+  check out the game repo's default branch separately, so acceptance can run on
+  different sources than the build (ruhrohgue RUHR-WSH-32: pin to a tag); the Docker
+  digest pin needs Dependabot updates merged to keep getting base-image fixes.
