@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - main
+  # Manual run from the Actions tab ("Run workflow"), e.g. to deploy the latest
+  # ruhrohgue main without a dummy commit here. Run it on the main branch: the
+  # AWS role only trusts refs/heads/main, so another branch fails at the AWS
+  # login instead of reaching production.
+  workflow_dispatch:
 
 # Two pushes landing close together must not both reach the production
 # update-environment call - the second would race the first's in-flight
@@ -31,7 +36,8 @@ jobs:
       uses: actions/checkout@v4
       with:
         repository: 'roncproject/ruhrohgue'
-        token: ${{ secrets.DEPENDENCY_GITHUB_TOKEN }}
+        # Public repository: no token needed. The old DEPENDENCY_GITHUB_TOKEN
+        # expired and made this step fail with 'Bad credentials'.
         path: 'build-dir-app1'
 
     - name: Setup Amazon Corretto JDK 17
@@ -51,7 +57,15 @@ jobs:
       run: |
         java -Dserver.port=8081 -Xmx512m -jar app1.jar &
         echo "Waiting for local Java server to wake up on port 8081..."
-        sleep 12
+        for i in $(seq 1 60); do
+          if curl -fs -o /dev/null http://localhost:8081/actuator/health; then
+            echo "Local server is healthy."
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "Local server never became healthy" >&2
+        exit 1
 
     - name: Execute Java Page Object Smoke Test Suite
       run: |
@@ -87,6 +101,46 @@ jobs:
     - name: Compress Multi-App Elastic Beanstalk Bundle
       run: zip -r deployment.zip Dockerfile nginx.conf entrypoint.sh Dockerrun.aws.json app1.jar app2.jar
 
+    # Test the Nginx routing itself against the real container image (the
+    # app's own e2e suite only hits the bare jar). Catches proxy regressions
+    # such as /api/ pointing at a dead port before anything reaches AWS.
+    - name: Build and Start Container for Proxy Routing Tests
+      run: |
+        docker build -t multideplo-proxy-test .
+        docker run -d --name proxy-test -p 8080:80 multideplo-proxy-test
+        for i in $(seq 1 30); do
+          if curl -fs -o /dev/null http://localhost:8080/; then
+            echo "Container is serving."
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "Container never started serving" >&2
+        docker logs proxy-test || true
+        exit 1
+
+    # The runner's default Python (3.14) has no prebuilt greenlet 3.0.3, which
+    # playwright 1.47.0 pins, so pip tried to compile it and failed.
+    - name: Set up Python 3.12 for the proxy suite
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Execute Nginx Proxy Routing Suite (behave)
+      run: |
+        cd tests/e2e-proxy
+        pip install -r requirements.txt
+        python -m playwright install --with-deps chromium
+        BASE_URL=http://localhost:8080 behave
+
+    - name: Dump Container Logs on Proxy Suite Failure
+      if: failure()
+      run: docker logs proxy-test || true
+
+    - name: Stop Proxy Test Container
+      if: always()
+      run: docker rm -f proxy-test || true
+
     # The acceptance and deploy jobs both need these exact bytes - rebuilding
     # the zip in a later job would mean production ships something that was
     # never the thing acceptance actually tested.
@@ -112,7 +166,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         repository: 'roncproject/ruhrohgue'
-        token: ${{ secrets.DEPENDENCY_GITHUB_TOKEN }}
+        # Public repository: no token needed.
         path: 'build-dir-app1'
 
     - name: Download Deployment Bundle
@@ -177,6 +231,7 @@ jobs:
         echo "stack=${STACK}" >> "$GITHUB_OUTPUT"
 
     - name: Create Acceptance Environment
+      id: create_env
       run: |
         aws elasticbeanstalk create-environment \
           --application-name "${EB_APPLICATION}" \
@@ -280,8 +335,11 @@ jobs:
 
     # Always, including on a failed or cancelled run: nothing named
     # ruhrohgue-acc-* may outlive this job.
+    # Only if the create call was actually attempted - otherwise there is
+    # nothing to terminate and the calls would just error against a name that
+    # never existed.
     - name: Tear Down Acceptance Environment
-      if: always()
+      if: always() && steps.create_env.outcome != 'skipped'
       run: |
         aws elasticbeanstalk terminate-environment \
           --environment-name "${{ steps.vars.outputs.env_name }}" || true
@@ -290,9 +348,15 @@ jobs:
           --environment-names "${{ steps.vars.outputs.env_name }}" || true
 
     - name: Delete Acceptance Score Object and Application Version
-      if: always()
+      if: always() && steps.register.outcome != 'skipped'
       run: |
-        aws s3 rm "s3://${{ steps.register.outputs.bucket }}/${{ steps.vars.outputs.scores_key }}" || true
+        # The bucket output is only set once registration got that far; an
+        # empty value would turn this into a bogus s3:/// path.
+        if [ -n "${{ steps.register.outputs.bucket }}" ]; then
+          aws s3 rm "s3://${{ steps.register.outputs.bucket }}/${{ steps.vars.outputs.scores_key }}" || true
+        else
+          echo "No bucket recorded - skipping score object cleanup"
+        fi
         aws elasticbeanstalk delete-application-version \
           --application-name "${EB_APPLICATION}" \
           --version-label "${{ steps.vars.outputs.version_label }}" \
