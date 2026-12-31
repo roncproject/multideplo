@@ -403,67 +403,96 @@ jobs:
         echo "label=${PREVIOUS}" >> "$GITHUB_OUTPUT"
 
     - name: Ship Bundle to AWS Elastic Beanstalk
+      id: ship
       run: |
         aws elasticbeanstalk update-environment \
           --application-name "${EB_APPLICATION}" \
           --environment-name "${PRODUCTION_ENV}" \
           --version-label "release-${{ github.sha }}"
+        # Only from here on is a rollback meaningful.
+        echo "started=true" >> "$GITHUB_OUTPUT"
 
-    # The built-in "environment-updated" waiter gives up after ~3-4 minutes;
-    # poll with a longer budget instead (same reasoning as the acceptance job).
-    - name: Wait for Production Update to Finish
+    # Done from AWS's side, not by calling the site: production only accepts
+    # traffic from Cloudflare, so a runner cannot reach it, and Cloudflare
+    # itself would challenge or country-block the runner. Healthy means: status
+    # Ready, the new version label, and health Green, three polls in a row.
+    # (Right after update-environment the status can still read Ready, which is
+    # why the version label is part of the test, and why three polls are needed.)
+    # The built-in "environment-updated" waiter gives up after ~3-4 minutes, so
+    # this polls for up to 20 minutes instead.
+    - name: Wait for Production to Run the New Version
+      env:
+        NEW_LABEL: release-${{ github.sha }}
       run: |
-        for i in $(seq 1 60); do
-          STATUS=$(aws elasticbeanstalk describe-environments \
+        ok=0
+        for i in $(seq 1 80); do
+          read -r STATUS VERSION HEALTH < <(aws elasticbeanstalk describe-environments \
             --application-name "${EB_APPLICATION}" \
             --environment-names "${PRODUCTION_ENV}" \
-            --query 'Environments[0].Status' --output text)
-          echo "Production status: ${STATUS} (check ${i}/60)"
-          [ "${STATUS}" = "Ready" ] && exit 0
+            --query 'Environments[0].[Status,VersionLabel,Health]' --output text) || true
+          echo "check ${i}/80: status=${STATUS:-?} version=${VERSION:-?} health=${HEALTH:-?}"
+          if [ "${STATUS:-}" = "Ready" ] && [ "${VERSION:-}" = "${NEW_LABEL}" ] && [ "${HEALTH:-}" = "Green" ]; then
+            ok=$((ok + 1))
+            if [ "${ok}" -ge 3 ]; then
+              echo "Production runs ${NEW_LABEL} and is healthy."
+              exit 0
+            fi
+          else
+            ok=0
+          fi
           sleep 15
         done
-        echo "Production never returned to Ready within 15 minutes" >&2
+        echo "Production did not become healthy on ${NEW_LABEL} within 20 minutes" >&2
         exit 1
 
-    # Smoke-check the live environment directly (its EB CNAME, not
-    # Cloudflare, whose bot challenge would block scripted requests).
-    - name: Smoke Test Production
-      id: smoke
-      run: |
-        CNAME=$(aws elasticbeanstalk describe-environments \
-          --application-name "${EB_APPLICATION}" \
-          --environment-names "${PRODUCTION_ENV}" \
-          --query 'Environments[0].CNAME' --output text)
-        for i in $(seq 1 20); do
-          if curl -fsL --max-time 10 "http://${CNAME}/actuator/health"; then
-            echo
-            echo "Production is healthy."
-            exit 0
-          fi
-          sleep 10
-        done
-        echo "Production failed its post-deploy smoke test" >&2
-        exit 1
-
+    # Only when the update was actually started, not for failures before it
+    # (login, upload). A failed update may still be running, and Elastic
+    # Beanstalk refuses a second update until the environment is Ready again.
     - name: Roll Back Production to Previous Version
-      if: failure()
+      if: failure() && steps.ship.outputs.started == 'true'
+      env:
+        PREVIOUS: ${{ steps.previous.outputs.label }}
+        NEW_LABEL: release-${{ github.sha }}
       run: |
-        PREVIOUS="${{ steps.previous.outputs.label }}"
-        if [ -z "${PREVIOUS}" ] || [ "${PREVIOUS}" = "None" ] || [ "${PREVIOUS}" = "release-${{ github.sha }}" ]; then
+        if [ -z "${PREVIOUS}" ] || [ "${PREVIOUS}" = "None" ] || [ "${PREVIOUS}" = "${NEW_LABEL}" ]; then
           echo "::error::No distinct previous version to roll back to"
           exit 1
         fi
         echo "::warning::Rolling production back to ${PREVIOUS}"
-        aws elasticbeanstalk update-environment \
-          --application-name "${EB_APPLICATION}" \
-          --environment-name "${PRODUCTION_ENV}" \
-          --version-label "${PREVIOUS}"
         for i in $(seq 1 60); do
           STATUS=$(aws elasticbeanstalk describe-environments \
             --application-name "${EB_APPLICATION}" \
             --environment-names "${PRODUCTION_ENV}" \
-            --query 'Environments[0].Status' --output text)
-          echo "Rollback status: ${STATUS} (check ${i}/60)"
-          [ "${STATUS}" = "Ready" ] && break
+            --query 'Environments[0].Status' --output text) || true
+          echo "Waiting for the failed update to settle: ${STATUS:-?} (check ${i}/60)"
+          [ "${STATUS:-}" = "Ready" ] && break
           sleep 15
         done
+        if [ "${STATUS:-}" != "Ready" ]; then
+          echo "::error::Production is not in a state that accepts an update; roll back by hand to ${PREVIOUS}"
+          exit 1
+        fi
+        aws elasticbeanstalk update-environment \
+          --application-name "${EB_APPLICATION}" \
+          --environment-name "${PRODUCTION_ENV}" \
+          --version-label "${PREVIOUS}"
+        ok=0
+        for i in $(seq 1 80); do
+          read -r STATUS VERSION HEALTH < <(aws elasticbeanstalk describe-environments \
+            --application-name "${EB_APPLICATION}" \
+            --environment-names "${PRODUCTION_ENV}" \
+            --query 'Environments[0].[Status,VersionLabel,Health]' --output text) || true
+          echo "rollback check ${i}/80: status=${STATUS:-?} version=${VERSION:-?} health=${HEALTH:-?}"
+          if [ "${STATUS:-}" = "Ready" ] && [ "${VERSION:-}" = "${PREVIOUS}" ] && [ "${HEALTH:-}" = "Green" ]; then
+            ok=$((ok + 1))
+            if [ "${ok}" -ge 3 ]; then
+              echo "::warning::Production is back on ${PREVIOUS} and healthy. The new release ${NEW_LABEL} was NOT deployed."
+              exit 0
+            fi
+          else
+            ok=0
+          fi
+          sleep 15
+        done
+        echo "::error::Rollback to ${PREVIOUS} did not return production to a healthy state; check it by hand"
+        exit 1
