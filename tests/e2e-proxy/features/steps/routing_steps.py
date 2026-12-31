@@ -21,6 +21,13 @@ def step_status(context, code):
     )
 
 
+@then("the response status is not {code:d}")
+def step_status_not(context, code):
+    assert context.response.status != code, (
+        f"did not expect {code} for {context.response.url}"
+    )
+
+
 @then("the page shows the RuhRohgue game")
 def step_game_shown(context):
     home = GameHomePage(context.page)

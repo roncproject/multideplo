@@ -21,6 +21,30 @@ env:
   MAX_AGE_SECONDS: 7200
 
 jobs:
+  # GitHub disables scheduled workflows in public repos after 60 days with no
+  # repository activity, which would silently stop the sweep above. If main has
+  # been quiet for 30+ days, push an empty commit to a separate `keepalive`
+  # branch (never main, so deploy.yml is not triggered).
+  keepalive:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: main
+    - name: Push empty commit to keepalive branch if main is quiet
+      run: |
+        AGE_DAYS=$(( ( $(date -u +%s) - $(git log -1 --format=%ct) ) / 86400 ))
+        echo "Last commit on main is ${AGE_DAYS} days old"
+        if [ "${AGE_DAYS}" -ge 30 ]; then
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B keepalive
+          git commit --allow-empty -m "keepalive: prevent scheduled workflows being auto-disabled"
+          git push --force origin keepalive
+        fi
+
   sweep:
     runs-on: ubuntu-latest
     steps:
