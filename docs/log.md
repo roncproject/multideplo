@@ -121,25 +121,36 @@ changes an earlier one says so.
   checkout; the merge order below worked out.
 - This log (`docs/log.md`).
 
+### 31 December 2026
+- The run for #32 (the `/app1/` prefix fix) went green: build, acceptance and deploy
+  all succeeded in 9 minutes (00:14 to 00:23 UTC). The first complete pass since
+  14 November, and the first to run the proxy suite from #20 and reach production with
+  it in place. Production had no post-deploy smoke test yet (#21 is not merged).
+- Merged #23 on request: #11 health polling, #12 nginx and java supervision with a
+  `HEALTHCHECK`, #13 java as an unprivileged user, #14 teardown guards. Issues
+  #11 to #14 closed; #9 had closed with #20. I had advised waiting for the run of
+  #32 first; it was still going when #23 was merged, and the concurrency setting
+  queued the new run behind it, so they did not overlap.
+- Pull requests still open: #24, #21, #19, #26, #27, #31. The run for #23, the first with
+  the non-root container, was in progress when this was written.
+
 ## Open
 
 - **For the owner, most blocking first:**
-  1. Watch the run for #32: the first that can pass the build job, go through
-     acceptance and reach production.
+  1. Watch the run for #23: the first with the non-root container. A failed write
+     outside `/app` or `/tmp` would show on acceptance, before production.
   2. #8: create the acceptance IAM role and profile, set the variable, check
      `iam:PassRole` for the deploy role; then merge #19.
   3. #10 (#21): confirm production answers plain HTTP on `/actuator/health` before
      merging.
-  4. Merge in this order, one at a time, watching each run: #23, #24, #21, #19, #26,
+  4. Merge in this order, one at a time, watching each run: #24, #21, #19, #26,
      then #27 and #31 together (every merge to `main` runs the whole pipeline, including
      a production deploy; the concurrency setting queues them).
   5. #16: delete the unused `DEPENDENCY_GITHUB_TOKEN` secret, revoke the token, close
      the issue.
   6. #17: remove app2 (#26) or build it.
   7. #3: close it or rewrite it; `tests/e2e-proxy` is already a working version of it.
-- **To watch:** the first runs of the container changes (#23): the real game then runs
-  as a non-root user, so a failed write outside `/app` or `/tmp` would show on
-  acceptance first. Whether the `keepalive` branch keeps the scheduled cleanup alive
+- **To watch:** whether the `keepalive` branch keeps the scheduled cleanup alive
   past mid-January.
 - **Ideas:** skip the pipeline for documentation-only merges (`paths-ignore`); both jobs
   check out the game repo's default branch separately, so acceptance can run on
