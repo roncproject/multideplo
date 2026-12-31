@@ -131,24 +131,33 @@ changes an earlier one says so.
   #11 to #14 closed; #9 had closed with #20. I had advised waiting for the run of
   #32 first; it was still going when #23 was merged, and the concurrency setting
   queued the new run behind it, so they did not overlap.
-- The run for #23, the first with the non-root container: the build job passed (it
-  builds the new image and runs the proxy suite against it); acceptance, which starts
-  the real game under the unprivileged user on Elastic Beanstalk, was still running at
-  00:30 UTC. Not yet known whether the game starts and writes what it needs.
-- Agreed: merge #24 (the pins) once that run finishes green, and not before; if it
-  fails, hold everything and look at the cause first.
-- Pull requests still open: #24, #21, #19, #26, #27, #31.
+- The run for #23, the first with the non-root container, went green: build,
+  acceptance and deploy all passed in 20 minutes (00:19 to 00:39 UTC). The game starts
+  and serves under the unprivileged user on Elastic Beanstalk, and production runs
+  that version.
+- Merged #24 on request, once that run was green: actions pinned by commit SHA, newman
+  and its reporter by version, the base image by digest, plus Dependabot. Issue #15
+  closed. Its run was green too (00:39 to 00:50 UTC). Because of the pins, a bump to
+  an action or the base image is now a visible pull request.
+- Dependabot opened eight pull requests within minutes, as designed (#33 to #40):
+  `setup-python`, `setup-java`, `checkout`, `upload-artifact`, `download-artifact`,
+  `playwright`, `behave` and the base image. Two to look at carefully: #40 moves the
+  base image from Corretto 17 to 27, a jump of several Java versions for a game built
+  and tested on 17; and #37 moves Playwright 1.47 to 1.66, which was pinned on
+  purpose and drags in `greenlet` (the reason #30 pinned Python 3.12). None of them
+  has been reviewed or merged; each deploys on merge.
+- Pull requests of mine still open: #21, #19, #26, #27, #31.
 
 ## Open
 
 - **For the owner, most blocking first:**
-  1. Watch the run for #23: the first with the non-root container. A failed write
-     outside `/app` or `/tmp` would show on acceptance, before production.
+  1. Decide what to do with the eight Dependabot pull requests (#33 to #40); #40 (Java
+     17 to 27) and #37 (Playwright) are not routine.
   2. #8: create the acceptance IAM role and profile, set the variable, check
      `iam:PassRole` for the deploy role; then merge #19.
   3. #10 (#21): confirm production answers plain HTTP on `/actuator/health` before
      merging.
-  4. Merge in this order, one at a time, watching each run: #24, #21, #19, #26,
+  4. Merge in this order, one at a time, watching each run: #21, #19, #26,
      then #27 and #31 together (every merge to `main` runs the whole pipeline, including
      a production deploy; the concurrency setting queues them).
   5. #16: delete the unused `DEPENDENCY_GITHUB_TOKEN` secret, revoke the token, close
