@@ -1,5 +1,5 @@
 # Pinned by digest (17.0.21.1); Dependabot proposes updates
-FROM amazoncorretto:17-alpine@sha256:45f029c659c0205534dee537231ba394daaea0b14ecbad59b55af9135a2c5211
+FROM amazoncorretto:27-alpine@sha256:2a1963f0f2748128ca5ca81cc9ea69f26f1af4be481997afb04e8fb32f19aa4f
 
 # Install Nginx and process utilities
 RUN apk add --no-cache nginx su-exec && \
