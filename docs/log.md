@@ -57,8 +57,7 @@ changes an earlier one says so.
 10. **app2 is removed** (30 Dec, #17, proposed in PR #26, not merged): it was a CI
     placeholder that served nothing.
 
-11. **Dependency bumps are grouped, and runtime majors are deliberate** (31 Dec, #41,
-    proposed): every merge to `main` runs the whole pipeline and deploys, so action
+11. **Dependency bumps are grouped, and runtime majors are deliberate** (31 Dec, #41): every merge to `main` runs the whole pipeline and deploys, so action
     updates arrive as one pull request, and the Java base image never jumps a major
     version through a bot.
 
@@ -151,25 +150,47 @@ changes an earlier one says so.
   and tested on 17; and #37 moves Playwright 1.47 to 1.66, which was pinned on
   purpose and drags in `greenlet` (the reason #30 pinned Python 3.12). None of them
   has been reviewed or merged; each deploys on merge.
-- Dependabot tamed (#41, not merged yet): all action bumps grouped into one weekly pull
-  request; the pip dependencies of the proxy suite grouped into one monthly one; major
-  `amazoncorretto` updates ignored, so the Java runtime stays on 17 until someone
-  chooses otherwise (decision 11). Dependabot reads the file from `main` only, so it is
-  untested until merged. Closed by hand on request: #40 (Java 17 to 27) and #37
-  (Playwright 1.47 to 1.66, pinned together with `greenlet`, see #30). The other six
-  (#33 to #36, #38, #39) are left for Dependabot to replace with the grouped one.
-- Pull requests of mine still open: #41, #21, #19, #26, #27, #31.
+- Dependabot tamed (#41): all action bumps grouped into one weekly pull request; the pip
+  dependencies of the proxy suite grouped into one monthly one; major `amazoncorretto`
+  updates ignored, so the Java runtime stays on 17 until someone chooses otherwise
+  (decision 11). Closed by hand on request: #40 (Java 17 to 27) and #37 (Playwright
+  1.47 to 1.66, pinned together with `greenlet`, see #30).
+- **A slip on my side:** #41 was branched from a local `main` I had not pulled since the
+  earlier merges. It did not have the `dependabot.yml` that #24 added, so the two files
+  collided (add/add) and the merge was refused. Fixed by merging `origin/main` into the
+  branch and keeping the grouped version; then merged. The other open branches (#21,
+  #19, #26, #27, #31) were created from the same stale `main`; #31 only touches the
+  log, the others may need the same treatment if they conflict. Always pull `main`
+  before branching.
+- The run for #41 went green (build, acceptance, deploy, 11 minutes, 15:34 to 15:44 UTC).
+  Four green runs in a row now: #32, #23, #24, #41.
+- Dependabot then replaced the six separate pull requests with two grouped ones: #43
+  (six GitHub Actions bumps, several of them majors, for example checkout 4 to 7) and
+  #42 (Playwright and behave). #42 brings back the Playwright 1.47 to 1.66 jump that
+  was closed as #37: the Java image was the only major update excluded. Neither is
+  reviewed or merged.
+- Production health check for #21: tried to look at it and could not. The public site
+  `https://ruhrohgue.dev` answers scripted requests with a Cloudflare challenge (403,
+  `Cf-Mitigated: challenge`), which is why #21 tests the Elastic Beanstalk address
+  instead. That address is not in the repository and the local AWS credentials are
+  invalid, so whether production answers plain HTTP on `/actuator/health` is still
+  unknown. Left to the owner (command in the open list).
+- Pull requests of mine still open: #21, #19, #26, #27, #31.
 
 ## Open
 
 - **For the owner, most blocking first:**
-  1. Merge #41 (Dependabot grouping); then see whether Dependabot replaces #33 to #36,
-     #38 and #39 with one grouped pull request. #40 and #37 are closed.
+  1. Test #43 (the grouped action bumps; the pipeline does that) and #42 (Playwright
+     1.47 to 1.66 and behave) on their own, one at a time: #42 especially, because of
+     `greenlet` and Python 3.12 (#30).
   2. #8: create the acceptance IAM role and profile, set the variable, check
      `iam:PassRole` for the deploy role; then merge #19.
-  3. #10 (#21): confirm production answers plain HTTP on `/actuator/health` before
-     merging.
-  4. Merge in this order, one at a time, watching each run: #41, #21, #19, #26,
+  3. #10 (#21): get the production address and check it answers plain HTTP on
+     `/actuator/health` before merging:
+     `aws elasticbeanstalk describe-environments --application-name RuhRohgue-Production
+     --environment-names RuhRohgue-Production-env --query 'Environments[0].CNAME'
+     --output text`, then `curl -i http://<address>/actuator/health`.
+  4. Merge in this order, one at a time, watching each run: #21, #19, #26,
      then #27 and #31 together (every merge to `main` runs the whole pipeline, including
      a production deploy; the concurrency setting queues them).
   5. #16: delete the unused `DEPENDENCY_GITHUB_TOKEN` secret, revoke the token, close
@@ -181,4 +202,5 @@ changes an earlier one says so.
 - **Ideas:** skip the pipeline for documentation-only merges (`paths-ignore`); both jobs
   check out the game repo's default branch separately, so acceptance can run on
   different sources than the build (ruhrohgue RUHR-WSH-32: pin to a tag); the Docker
-  digest pin needs Dependabot updates merged to keep getting base-image fixes.
+  digest pin needs Dependabot updates merged to keep getting base-image fixes; major
+  bumps for pip dependencies could be excluded like the Java image.
