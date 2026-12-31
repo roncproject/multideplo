@@ -131,8 +131,13 @@ changes an earlier one says so.
   #11 to #14 closed; #9 had closed with #20. I had advised waiting for the run of
   #32 first; it was still going when #23 was merged, and the concurrency setting
   queued the new run behind it, so they did not overlap.
-- Pull requests still open: #24, #21, #19, #26, #27, #31. The run for #23, the first with
-  the non-root container, was in progress when this was written.
+- The run for #23, the first with the non-root container: the build job passed (it
+  builds the new image and runs the proxy suite against it); acceptance, which starts
+  the real game under the unprivileged user on Elastic Beanstalk, was still running at
+  00:30 UTC. Not yet known whether the game starts and writes what it needs.
+- Agreed: merge #24 (the pins) once that run finishes green, and not before; if it
+  fails, hold everything and look at the cause first.
+- Pull requests still open: #24, #21, #19, #26, #27, #31.
 
 ## Open
 
