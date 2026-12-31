@@ -57,6 +57,11 @@ changes an earlier one says so.
 10. **app2 is removed** (30 Dec, #17, proposed in PR #26, not merged): it was a CI
     placeholder that served nothing.
 
+11. **Dependency bumps are grouped, and runtime majors are deliberate** (31 Dec, #41,
+    proposed): every merge to `main` runs the whole pipeline and deploys, so action
+    updates arrive as one pull request, and the Java base image never jumps a major
+    version through a bot.
+
 ## Sessions
 
 ### 14 November 2026
@@ -146,18 +151,25 @@ changes an earlier one says so.
   and tested on 17; and #37 moves Playwright 1.47 to 1.66, which was pinned on
   purpose and drags in `greenlet` (the reason #30 pinned Python 3.12). None of them
   has been reviewed or merged; each deploys on merge.
-- Pull requests of mine still open: #21, #19, #26, #27, #31.
+- Dependabot tamed (#41, not merged yet): all action bumps grouped into one weekly pull
+  request; the pip dependencies of the proxy suite grouped into one monthly one; major
+  `amazoncorretto` updates ignored, so the Java runtime stays on 17 until someone
+  chooses otherwise (decision 11). Dependabot reads the file from `main` only, so it is
+  untested until merged. Closed by hand on request: #40 (Java 17 to 27) and #37
+  (Playwright 1.47 to 1.66, pinned together with `greenlet`, see #30). The other six
+  (#33 to #36, #38, #39) are left for Dependabot to replace with the grouped one.
+- Pull requests of mine still open: #41, #21, #19, #26, #27, #31.
 
 ## Open
 
 - **For the owner, most blocking first:**
-  1. Decide what to do with the eight Dependabot pull requests (#33 to #40); #40 (Java
-     17 to 27) and #37 (Playwright) are not routine.
+  1. Merge #41 (Dependabot grouping); then see whether Dependabot replaces #33 to #36,
+     #38 and #39 with one grouped pull request. #40 and #37 are closed.
   2. #8: create the acceptance IAM role and profile, set the variable, check
      `iam:PassRole` for the deploy role; then merge #19.
   3. #10 (#21): confirm production answers plain HTTP on `/actuator/health` before
      merging.
-  4. Merge in this order, one at a time, watching each run: #21, #19, #26,
+  4. Merge in this order, one at a time, watching each run: #41, #21, #19, #26,
      then #27 and #31 together (every merge to `main` runs the whole pipeline, including
      a production deploy; the concurrency setting queues them).
   5. #16: delete the unused `DEPENDENCY_GITHUB_TOKEN` secret, revoke the token, close
