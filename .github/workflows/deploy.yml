@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - main
+  # Manual run from the Actions tab ("Run workflow"), e.g. to deploy the latest
+  # ruhrohgue main without a dummy commit here. Run it on the main branch: the
+  # AWS role only trusts refs/heads/main, so another branch fails at the AWS
+  # login instead of reaching production.
+  workflow_dispatch:
 
 # Two pushes landing close together must not both reach the production
 # update-environment call - the second would race the first's in-flight
@@ -25,17 +30,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout Configuration Orchestrator Repo
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
     - name: Checkout Hardened RuhRohgue Game Code
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       with:
         repository: 'roncproject/ruhrohgue'
-        token: ${{ secrets.DEPENDENCY_GITHUB_TOKEN }}
+        # Public repository: no token needed. The old DEPENDENCY_GITHUB_TOKEN
+        # expired and made this step fail with 'Bad credentials'.
         path: 'build-dir-app1'
 
     - name: Setup Amazon Corretto JDK 17
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
       with:
         java-version: '17'
         distribution: 'corretto'
@@ -51,7 +57,15 @@ jobs:
       run: |
         java -Dserver.port=8081 -Xmx512m -jar app1.jar &
         echo "Waiting for local Java server to wake up on port 8081..."
-        sleep 12
+        for i in $(seq 1 60); do
+          if curl -fs -o /dev/null http://localhost:8081/actuator/health; then
+            echo "Local server is healthy."
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "Local server never became healthy" >&2
+        exit 1
 
     - name: Execute Java Page Object Smoke Test Suite
       run: |
@@ -60,7 +74,7 @@ jobs:
 
     - name: Execute Postman API Rate-Limit Smoke Gate
       run: |
-        npm install -g newman newman-reporter-htmlextra
+        npm install -g newman@6.2.3 newman-reporter-htmlextra@1.23.1
         mkdir -p test-reports/api-local
         newman run build-dir-app1/tests/api/RuhRohgue_Postman_Collection.json \
           --env-var "baseUrl=http://localhost:8081" \
@@ -70,7 +84,7 @@ jobs:
 
     - name: Archive and Upload Local Gate Reports
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: RuhRohgue-Local-Gate-Reports
         path: |
@@ -84,11 +98,51 @@ jobs:
     - name: Compress Elastic Beanstalk Bundle
       run: zip -r deployment.zip Dockerfile nginx.conf entrypoint.sh Dockerrun.aws.json app1.jar
 
+    # Test the Nginx routing itself against the real container image (the
+    # app's own e2e suite only hits the bare jar). Catches proxy regressions
+    # such as /api/ pointing at a dead port before anything reaches AWS.
+    - name: Build and Start Container for Proxy Routing Tests
+      run: |
+        docker build -t multideplo-proxy-test .
+        docker run -d --name proxy-test -p 8080:80 multideplo-proxy-test
+        for i in $(seq 1 30); do
+          if curl -fs -o /dev/null http://localhost:8080/; then
+            echo "Container is serving."
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "Container never started serving" >&2
+        docker logs proxy-test || true
+        exit 1
+
+    # The runner's default Python (3.14) has no prebuilt greenlet 3.0.3, which
+    # playwright 1.47.0 pins, so pip tried to compile it and failed.
+    - name: Set up Python 3.12 for the proxy suite
+      uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      with:
+        python-version: '3.12'
+
+    - name: Execute Nginx Proxy Routing Suite (behave)
+      run: |
+        cd tests/e2e-proxy
+        pip install -r requirements.txt
+        python -m playwright install --with-deps chromium
+        BASE_URL=http://localhost:8080 behave
+
+    - name: Dump Container Logs on Proxy Suite Failure
+      if: failure()
+      run: docker logs proxy-test || true
+
+    - name: Stop Proxy Test Container
+      if: always()
+      run: docker rm -f proxy-test || true
+
     # The acceptance and deploy jobs both need these exact bytes - rebuilding
     # the zip in a later job would mean production ships something that was
     # never the thing acceptance actually tested.
     - name: Upload Deployment Bundle
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: deployment-bundle
         path: deployment.zip
@@ -106,14 +160,14 @@ jobs:
       contents: read
     steps:
     - name: Checkout RuhRohgue Test Sources
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       with:
         repository: 'roncproject/ruhrohgue'
-        token: ${{ secrets.DEPENDENCY_GITHUB_TOKEN }}
+        # Public repository: no token needed.
         path: 'build-dir-app1'
 
     - name: Download Deployment Bundle
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
       with:
         name: deployment-bundle
 
@@ -132,7 +186,7 @@ jobs:
     # repo:roncproject@<org id>/multideplo@<repo id>:ref:refs/heads/main
     # rather than the plain-name form most examples show.
     - name: Assume AWS Deploy Role (OIDC)
-      uses: aws-actions/configure-aws-credentials@v4
+      uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
       with:
         role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
         aws-region: ${{ env.AWS_REGION }}
@@ -174,6 +228,7 @@ jobs:
         echo "stack=${STACK}" >> "$GITHUB_OUTPUT"
 
     - name: Create Acceptance Environment
+      id: create_env
       run: |
         aws elasticbeanstalk create-environment \
           --application-name "${EB_APPLICATION}" \
@@ -242,7 +297,7 @@ jobs:
         exit 1
 
     - name: Setup Amazon Corretto JDK 17
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
       with:
         java-version: '17'
         distribution: 'corretto'
@@ -257,7 +312,7 @@ jobs:
 
     - name: Run Postman Suite Against Acceptance Environment
       run: |
-        npm install -g newman newman-reporter-htmlextra
+        npm install -g newman@6.2.3 newman-reporter-htmlextra@1.23.1
         mkdir -p test-reports/api-acceptance
         newman run build-dir-app1/tests/api/RuhRohgue_Postman_Collection.json \
           --env-var "baseUrl=${{ steps.health.outputs.acceptance_url }}" \
@@ -267,7 +322,7 @@ jobs:
 
     - name: Archive Acceptance Test Reports
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: RuhRohgue-Acceptance-Reports
         path: |
@@ -277,8 +332,11 @@ jobs:
 
     # Always, including on a failed or cancelled run: nothing named
     # ruhrohgue-acc-* may outlive this job.
+    # Only if the create call was actually attempted - otherwise there is
+    # nothing to terminate and the calls would just error against a name that
+    # never existed.
     - name: Tear Down Acceptance Environment
-      if: always()
+      if: always() && steps.create_env.outcome != 'skipped'
       run: |
         aws elasticbeanstalk terminate-environment \
           --environment-name "${{ steps.vars.outputs.env_name }}" || true
@@ -287,9 +345,15 @@ jobs:
           --environment-names "${{ steps.vars.outputs.env_name }}" || true
 
     - name: Delete Acceptance Score Object and Application Version
-      if: always()
+      if: always() && steps.register.outcome != 'skipped'
       run: |
-        aws s3 rm "s3://${{ steps.register.outputs.bucket }}/${{ steps.vars.outputs.scores_key }}" || true
+        # The bucket output is only set once registration got that far; an
+        # empty value would turn this into a bogus s3:/// path.
+        if [ -n "${{ steps.register.outputs.bucket }}" ]; then
+          aws s3 rm "s3://${{ steps.register.outputs.bucket }}/${{ steps.vars.outputs.scores_key }}" || true
+        else
+          echo "No bucket recorded - skipping score object cleanup"
+        fi
         aws elasticbeanstalk delete-application-version \
           --application-name "${EB_APPLICATION}" \
           --version-label "${{ steps.vars.outputs.version_label }}" \
@@ -305,12 +369,12 @@ jobs:
       contents: read
     steps:
     - name: Download Deployment Bundle
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
       with:
         name: deployment-bundle
 
     - name: Assume AWS Deploy Role (OIDC)
-      uses: aws-actions/configure-aws-credentials@v4
+      uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
       with:
         role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
         aws-region: ${{ env.AWS_REGION }}
@@ -325,12 +389,107 @@ jobs:
           --version-label "release-${{ github.sha }}" \
           --source-bundle S3Bucket="${BUCKET}",S3Key="${S3_KEY}"
 
+    - name: Record Currently Deployed Production Version
+      id: previous
+      run: |
+        PREVIOUS=$(aws elasticbeanstalk describe-environments \
+          --application-name "${EB_APPLICATION}" \
+          --environment-names "${PRODUCTION_ENV}" \
+          --query 'Environments[0].VersionLabel' --output text)
+        echo "Production currently runs: ${PREVIOUS}"
+        echo "label=${PREVIOUS}" >> "$GITHUB_OUTPUT"
+
     - name: Ship Bundle to AWS Elastic Beanstalk
+      id: ship
       run: |
         aws elasticbeanstalk update-environment \
           --application-name "${EB_APPLICATION}" \
           --environment-name "${PRODUCTION_ENV}" \
           --version-label "release-${{ github.sha }}"
-        aws elasticbeanstalk wait environment-updated \
+        # Only from here on is a rollback meaningful.
+        echo "started=true" >> "$GITHUB_OUTPUT"
+
+    # Done from AWS's side, not by calling the site: production only accepts
+    # traffic from Cloudflare, so a runner cannot reach it, and Cloudflare
+    # itself would challenge or country-block the runner. Healthy means: status
+    # Ready, the new version label, and health Green, three polls in a row.
+    # (Right after update-environment the status can still read Ready, which is
+    # why the version label is part of the test, and why three polls are needed.)
+    # The built-in "environment-updated" waiter gives up after ~3-4 minutes, so
+    # this polls for up to 20 minutes instead.
+    - name: Wait for Production to Run the New Version
+      env:
+        NEW_LABEL: release-${{ github.sha }}
+      run: |
+        ok=0
+        for i in $(seq 1 80); do
+          read -r STATUS VERSION HEALTH < <(aws elasticbeanstalk describe-environments \
+            --application-name "${EB_APPLICATION}" \
+            --environment-names "${PRODUCTION_ENV}" \
+            --query 'Environments[0].[Status,VersionLabel,Health]' --output text) || true
+          echo "check ${i}/80: status=${STATUS:-?} version=${VERSION:-?} health=${HEALTH:-?}"
+          if [ "${STATUS:-}" = "Ready" ] && [ "${VERSION:-}" = "${NEW_LABEL}" ] && [ "${HEALTH:-}" = "Green" ]; then
+            ok=$((ok + 1))
+            if [ "${ok}" -ge 3 ]; then
+              echo "Production runs ${NEW_LABEL} and is healthy."
+              exit 0
+            fi
+          else
+            ok=0
+          fi
+          sleep 15
+        done
+        echo "Production did not become healthy on ${NEW_LABEL} within 20 minutes" >&2
+        exit 1
+
+    # Only when the update was actually started, not for failures before it
+    # (login, upload). A failed update may still be running, and Elastic
+    # Beanstalk refuses a second update until the environment is Ready again.
+    - name: Roll Back Production to Previous Version
+      if: failure() && steps.ship.outputs.started == 'true'
+      env:
+        PREVIOUS: ${{ steps.previous.outputs.label }}
+        NEW_LABEL: release-${{ github.sha }}
+      run: |
+        if [ -z "${PREVIOUS}" ] || [ "${PREVIOUS}" = "None" ] || [ "${PREVIOUS}" = "${NEW_LABEL}" ]; then
+          echo "::error::No distinct previous version to roll back to"
+          exit 1
+        fi
+        echo "::warning::Rolling production back to ${PREVIOUS}"
+        for i in $(seq 1 60); do
+          STATUS=$(aws elasticbeanstalk describe-environments \
+            --application-name "${EB_APPLICATION}" \
+            --environment-names "${PRODUCTION_ENV}" \
+            --query 'Environments[0].Status' --output text) || true
+          echo "Waiting for the failed update to settle: ${STATUS:-?} (check ${i}/60)"
+          [ "${STATUS:-}" = "Ready" ] && break
+          sleep 15
+        done
+        if [ "${STATUS:-}" != "Ready" ]; then
+          echo "::error::Production is not in a state that accepts an update; roll back by hand to ${PREVIOUS}"
+          exit 1
+        fi
+        aws elasticbeanstalk update-environment \
           --application-name "${EB_APPLICATION}" \
-          --environment-names "${PRODUCTION_ENV}"
+          --environment-name "${PRODUCTION_ENV}" \
+          --version-label "${PREVIOUS}"
+        ok=0
+        for i in $(seq 1 80); do
+          read -r STATUS VERSION HEALTH < <(aws elasticbeanstalk describe-environments \
+            --application-name "${EB_APPLICATION}" \
+            --environment-names "${PRODUCTION_ENV}" \
+            --query 'Environments[0].[Status,VersionLabel,Health]' --output text) || true
+          echo "rollback check ${i}/80: status=${STATUS:-?} version=${VERSION:-?} health=${HEALTH:-?}"
+          if [ "${STATUS:-}" = "Ready" ] && [ "${VERSION:-}" = "${PREVIOUS}" ] && [ "${HEALTH:-}" = "Green" ]; then
+            ok=$((ok + 1))
+            if [ "${ok}" -ge 3 ]; then
+              echo "::warning::Production is back on ${PREVIOUS} and healthy. The new release ${NEW_LABEL} was NOT deployed."
+              exit 0
+            fi
+          else
+            ok=0
+          fi
+          sleep 15
+        done
+        echo "::error::Rollback to ${PREVIOUS} did not return production to a healthy state; check it by hand"
+        exit 1
