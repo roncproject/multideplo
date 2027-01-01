@@ -195,6 +195,7 @@ jobs:
       id: register
       run: |
         BUCKET=$(aws elasticbeanstalk create-storage-location --query 'S3Bucket' --output text)
+        echo "::add-mask::${BUCKET}"
         S3_KEY="acceptance/${{ steps.vars.outputs.version_label }}/deployment.zip"
         aws s3 cp deployment.zip "s3://${BUCKET}/${S3_KEY}"
         aws elasticbeanstalk create-application-version \
@@ -382,11 +383,12 @@ jobs:
     - name: Upload Bundle and Register Production Application Version
       run: |
         BUCKET=$(aws elasticbeanstalk create-storage-location --query 'S3Bucket' --output text)
-        S3_KEY="releases/release-${{ github.sha }}/deployment.zip"
+        echo "::add-mask::${BUCKET}"
+        S3_KEY="releases/release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}/deployment.zip"
         aws s3 cp deployment.zip "s3://${BUCKET}/${S3_KEY}"
         aws elasticbeanstalk create-application-version \
           --application-name "${EB_APPLICATION}" \
-          --version-label "release-${{ github.sha }}" \
+          --version-label "release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}" \
           --source-bundle S3Bucket="${BUCKET}",S3Key="${S3_KEY}"
 
     - name: Record Currently Deployed Production Version
@@ -405,7 +407,7 @@ jobs:
         aws elasticbeanstalk update-environment \
           --application-name "${EB_APPLICATION}" \
           --environment-name "${PRODUCTION_ENV}" \
-          --version-label "release-${{ github.sha }}"
+          --version-label "release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
         # Only from here on is a rollback meaningful.
         echo "started=true" >> "$GITHUB_OUTPUT"
 
@@ -419,7 +421,7 @@ jobs:
     # this polls for up to 20 minutes instead.
     - name: Wait for Production to Run the New Version
       env:
-        NEW_LABEL: release-${{ github.sha }}
+        NEW_LABEL: release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
       run: |
         ok=0
         for i in $(seq 1 80); do
@@ -449,7 +451,7 @@ jobs:
       if: failure() && steps.ship.outputs.started == 'true'
       env:
         PREVIOUS: ${{ steps.previous.outputs.label }}
-        NEW_LABEL: release-${{ github.sha }}
+        NEW_LABEL: release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
       run: |
         if [ -z "${PREVIOUS}" ] || [ "${PREVIOUS}" = "None" ] || [ "${PREVIOUS}" = "${NEW_LABEL}" ]; then
           echo "::error::No distinct previous version to roll back to"

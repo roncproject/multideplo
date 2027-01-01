@@ -37,7 +37,8 @@ each gating the next:
 3. **deploy** (`needs: acceptance`) — only reached once acceptance has passed.
    Ships the exact same `deployment.zip` that acceptance tested to the
    `RuhRohgue-Production-env` environment in `eu-west-3`, labelled
-   `release-<sha>`.
+   `release-<sha>-<run id>-<attempt>`. The run id makes every run's label
+   unique, so a manual run on an unchanged commit (new game code) works too.
 
 A separate scheduled workflow, `cleanup-acceptance-environments.yml`, sweeps
 every 30 minutes and terminates any `ruhrohgue-acc-*` environment older than
