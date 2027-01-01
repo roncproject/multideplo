@@ -43,8 +43,9 @@ changes an earlier one says so.
    The workflow takes a dedicated profile from `ACCEPTANCE_IAM_INSTANCE_PROFILE` and
    falls back, with a warning, until it is set.
 6. **A failed production deploy rolls itself back** (30 Dec, #10). Record the running
-   version, ship, poll for Ready, smoke-test the environment's own address (not
-   Cloudflare), redeploy the previous version on any failure.
+   version, ship, poll Elastic Beanstalk until the environment is Ready, on the new
+   version and Green three times in a row, and redeploy the previous version on failure
+   (as merged, 1 Jan: the health comes from the AWS API, not from a request to the site).
 7. **The container fails loudly** (30 Dec, #12, #13). The entrypoint exits non-zero if
    java or nginx dies, so Elastic Beanstalk restarts it; java runs as an unprivileged
    user, and the nginx master stays root only to bind port 80.
@@ -93,8 +94,7 @@ changes an earlier one says so.
   owner has to create the role and the variable, and check `iam:PassRole`.
 - **#9** (#20): the build job builds the container, starts it on port 8080 and runs
   the behave suite against it before the bundle is uploaded.
-- **#10** (#21): see decision 6. The owner has to confirm that production answers
-  plain HTTP on `/actuator/health`.
+- **#10** (#21): see decision 6. Merged later in a changed form; see 1 January 2027.
 - **#11 to #14** (#23): health polling instead of `sleep 12`; supervision and a
   `HEALTHCHECK`; java as user `app` through `su-exec`; teardown steps only for steps
   that ran. Tested in Docker with a stand-in for java: java ran as `app`, a bad jar
@@ -177,6 +177,25 @@ changes an earlier one says so.
   unknown. Left to the owner (command in the open list).
 - Pull requests of mine still open: #21, #19, #26, #27, #31.
 
+### 1 January 2027
+- Merged #31 on request: this log, and with it the `docs/` folder, is now on `main`.
+- **#21 was merged by someone else, in a different form from mine.** A later commit
+  (`dc6e4c9`) replaced my `curl` against the Elastic Beanstalk address. The deploy job
+  now records the version production runs, ships the bundle, and polls
+  `aws elasticbeanstalk describe-environments` until the environment is Ready, on the
+  new version label and Green, three polls in a row (up to 80 polls of 15 seconds).
+  If that fails, and only if the update actually started, it rolls back to the recorded
+  version, and refuses to do so when that label is empty, `None` or the same as the new
+  one. Its run was green (23:09 to 23:19 UTC): the wait passed and the rollback step
+  was skipped. Issue #10 is done. I have read the merged workflow but not reviewed it
+  line by line.
+- That makes the open question from 31 December moot: nothing needs the Elastic
+  Beanstalk address or plain HTTP on `/actuator/health`. The Cloudflare challenge on
+  `ruhrohgue.dev` no longer matters for the pipeline.
+- Five green runs in a row now: #32, #23, #24, #41, #21.
+- Pull requests of mine still open: #19, #26, #27, and this one. Dependabot's #42 and
+  #43 are open as well.
+
 ## Open
 
 - **For the owner, most blocking first:**
@@ -185,19 +204,15 @@ changes an earlier one says so.
      `greenlet` and Python 3.12 (#30).
   2. #8: create the acceptance IAM role and profile, set the variable, check
      `iam:PassRole` for the deploy role; then merge #19.
-  3. #10 (#21): get the production address and check it answers plain HTTP on
-     `/actuator/health` before merging:
-     `aws elasticbeanstalk describe-environments --application-name RuhRohgue-Production
-     --environment-names RuhRohgue-Production-env --query 'Environments[0].CNAME'
-     --output text`, then `curl -i http://<address>/actuator/health`.
-  4. Merge in this order, one at a time, watching each run: #21, #19, #26,
-     then #27 and #31 together (every merge to `main` runs the whole pipeline, including
-     a production deploy; the concurrency setting queues them).
-  5. #16: delete the unused `DEPENDENCY_GITHUB_TOKEN` secret, revoke the token, close
+  3. Merge in this order, one at a time, watching each run: #19, #26, then #27 (every
+     merge to `main` runs the whole pipeline, including a production deploy; the
+     concurrency setting queues them).
+  4. #16: delete the unused `DEPENDENCY_GITHUB_TOKEN` secret, revoke the token, close
      the issue.
-  6. #17: remove app2 (#26) or build it.
-  7. #3: close it or rewrite it; `tests/e2e-proxy` is already a working version of it.
-- **To watch:** whether the `keepalive` branch keeps the scheduled cleanup alive
+  5. #17: remove app2 (#26) or build it.
+  6. #3: close it or rewrite it; `tests/e2e-proxy` is already a working version of it.
+- **To watch:** the rollback in #21 has never fired for real; the first failed deploy is
+  its test. Also whether the `keepalive` branch keeps the scheduled cleanup alive
   past mid-January.
 - **Ideas:** skip the pipeline for documentation-only merges (`paths-ignore`); both jobs
   check out the game repo's default branch separately, so acceptance can run on
