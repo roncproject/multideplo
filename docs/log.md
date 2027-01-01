@@ -55,7 +55,7 @@ changes an earlier one says so.
    The personal token had expired, and `ruhrohgue` is public, so no credential is
    needed. A deploy key (PR #25, walkthrough #29) was prepared first and closed as
    unnecessary; it is only worth reviving if `ruhrohgue` becomes private.
-10. **app2 is removed** (30 Dec, #17, proposed in PR #26, not merged): it was a CI
+10. **app2 is removed** (30 Dec, #17; merged 1 Jan as #26): it was a CI
     placeholder that served nothing.
 
 11. **Dependency bumps are grouped, and runtime majors are deliberate** (31 Dec, #41): every merge to `main` runs the whole pipeline and deploys, so action
@@ -102,7 +102,7 @@ changes an earlier one says so.
   does not match under busybox, and `kill -0 ""` succeeds), so it reads the pidfile
   instead.
 - **Low items:** #15 pins (#24), #16 deploy key support (#25, issue stays open until
-  the key exists), #17 app2 removed (#26, stacked on #18), the e2e-proxy README with
+  the key exists), #17 app2 removed (#26, stacked on #18; merged 1 Jan), the e2e-proxy README with
   its port-8080 default (#27).
 - Merged on request: #18, then #20. Another pull request, #22 (a manual trigger for
   the deploy workflow), had been merged by the owner shortly before.
@@ -193,8 +193,19 @@ changes an earlier one says so.
   Beanstalk address or plain HTTP on `/actuator/health`. The Cloudflare challenge on
   `ruhrohgue.dev` no longer matters for the pipeline.
 - Five green runs in a row now: #32, #23, #24, #41, #21.
-- Pull requests of mine still open: #19, #26, #27, and this one. Dependabot's #42 and
-  #43 are open as well.
+- Merged #44 (the log update above), then #27 (the e2e-proxy README) on request.
+- **#26 conflicted with `main`** (found by merging `main` into a scratch copy of each
+  branch; GitHub still showed "unknown"): the Dockerfile, because #23 had rewritten the
+  same area. Resolved by merging `main` into the branch, keeping #23's Dockerfile and
+  dropping only the `COPY app2.jar` line. #19 merged cleanly. Docker Desktop was not
+  running, so I could not build the image locally; the pipeline's build job was the
+  test.
+- Merged #26 on request: app2 is gone (placeholder jar, COPY, `/app/app2/` route,
+  README section, 502 test). Issue #17 closed. Its run was green (17:46 to 17:55 UTC),
+  including the proxy suite against the rebuilt image. The runs for #31, #44 and #27 were
+  green as well: eight in a row.
+- Pull requests of mine still open: #19 (waits for the owner's AWS setup). Dependabot's
+  #42 and #43 are open as well. Open issues: #8, #3.
 
 ## Open
 
@@ -204,13 +215,11 @@ changes an earlier one says so.
      `greenlet` and Python 3.12 (#30).
   2. #8: create the acceptance IAM role and profile, set the variable, check
      `iam:PassRole` for the deploy role; then merge #19.
-  3. Merge in this order, one at a time, watching each run: #19, #26, then #27 (every
-     merge to `main` runs the whole pipeline, including a production deploy; the
-     concurrency setting queues them).
-  4. #16: delete the unused `DEPENDENCY_GITHUB_TOKEN` secret, revoke the token, close
-     the issue.
-  5. #17: remove app2 (#26) or build it.
-  6. #3: close it or rewrite it; `tests/e2e-proxy` is already a working version of it.
+  3. Then merge #19 and watch its run (every merge to `main` runs the whole pipeline,
+     including a production deploy).
+  4. Housekeeping from #16 (the issue is closed): delete the unused
+     `DEPENDENCY_GITHUB_TOKEN` secret and revoke the token, if not done yet.
+  5. #3: close it or rewrite it; `tests/e2e-proxy` is already a working version of it.
 - **To watch:** the rollback in #21 has never fired for real; the first failed deploy is
   its test. Also whether the `keepalive` branch keeps the scheduled cleanup alive
   past mid-January.
