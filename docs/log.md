@@ -200,7 +200,7 @@ changes an earlier one says so.
   dropping only the `COPY app2.jar` line. #19 merged cleanly. Docker Desktop was not
   running, so I could not build the image locally; the pipeline's build job was the
   test.
-- Merged #26 on request: app2 is gone (placeholder jar, COPY, `/app/app2/` route,
+- Merged #26 on request: app2 is gone (placeholder jar, COPY, `/app2/` route,
   README section, 502 test). Issue #17 closed. Its run was green (17:46 to 17:55 UTC),
   including the proxy suite against the rebuilt image. The runs for #31, #44 and #27 were
   green as well: eight in a row.
