@@ -203,7 +203,9 @@ changes an earlier one says so.
 - Merged #26 on request: app2 is gone (placeholder jar, COPY, `/app2/` route,
   README section, 502 test). Issue #17 closed. Its run was green (17:46 to 17:55 UTC),
   including the proxy suite against the rebuilt image. The runs for #31, #44 and #27 were
-  green as well: eight in a row.
+  green as well: eight in a row at that point.
+- The run for #45 (this log's previous update) was green too: build, acceptance and
+  deploy in 11 minutes (18:45 to 18:56 UTC). Nine green runs in a row.
 - Pull requests of mine still open: #19 (waits for the owner's AWS setup). Dependabot's
   #42 and #43 are open as well. Open issues: #8, #3.
 
