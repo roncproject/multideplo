@@ -95,11 +95,8 @@ jobs:
     - name: Discard Code Source Buffer
       run: rm -rf build-dir-app1
 
-    - name: Create Dummy Placeholder for App 2
-      run: echo "Not running" > app2.jar
-
-    - name: Compress Multi-App Elastic Beanstalk Bundle
-      run: zip -r deployment.zip Dockerfile nginx.conf entrypoint.sh Dockerrun.aws.json app1.jar app2.jar
+    - name: Compress Elastic Beanstalk Bundle
+      run: zip -r deployment.zip Dockerfile nginx.conf entrypoint.sh Dockerrun.aws.json app1.jar
 
     # Test the Nginx routing itself against the real container image (the
     # app's own e2e suite only hits the bare jar). Catches proxy regressions

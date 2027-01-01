@@ -14,9 +14,8 @@ RUN ln -sf /dev/stdout /var/log/nginx/access.log && \
 WORKDIR /app
 RUN chown app /app
 
-# Copy the compiled JARs from the flat root directory populated by GitHub Actions
+# Copy the compiled JAR from the flat root directory populated by GitHub Actions
 COPY app1.jar /app/app1.jar
-COPY app2.jar /app/app2.jar
 
 # Delete default Nginx server configs to prevent route conflicts
 RUN rm -f /etc/nginx/http.d/default.conf /etc/nginx/conf.d/default.conf
