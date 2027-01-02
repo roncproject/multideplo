@@ -206,6 +206,20 @@ changes an earlier one says so.
   green as well: eight in a row at that point.
 - The run for #45 (this log's previous update) was green too: build, acceptance and
   deploy in 11 minutes (18:45 to 18:56 UTC). Nine green runs in a row.
+- The run for #47 was green (19:57 to 20:09 UTC); ten in a row.
+- **#46, not written by this session** (opened and merged from the owner's account,
+  20:25 UTC): a deploy run on an unchanged commit, for example a manual run after a
+  game-code change, failed at `create-application-version` because the label
+  `release-<sha>` already existed, and the upload before it had overwritten the bundle
+  of that existing version. The label is now `release-<sha>-<run id>-<attempt>`, used
+  by the S3 path, the ship step, the wait step and the rollback, so every run registers
+  a fresh version. It also masks the Elastic Beanstalk storage bucket name (it contains
+  the AWS account number) with `::add-mask::` in the production and acceptance steps,
+  and updates the README. It touches the same steps #21 added; I read the diff, and the
+  label is consistent across all four places. Its run was green (20:25 to 20:36 UTC),
+  including the wait and the skipped rollback: eleven in a row. Side effect: the
+  "release-<sha>" labels mentioned above for #21 are now longer, and the rollback
+  compares against the new label.
 - Pull requests of mine still open: #19 (waits for the owner's AWS setup). Dependabot's
   #42 and #43 are open as well. Open issues: #8, #3.
 
